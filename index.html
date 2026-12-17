@@ -82,10 +82,11 @@
       margin-top: 12px;
       padding: 10px 12px;
       border-radius: 10px;
-      font-size: 0.88rem;
+      font-size: 0.84rem;
       background: rgba(56, 189, 248, 0.12);
       border: 1px solid rgba(56, 189, 248, 0.35);
       display: none;
+      white-space: pre-line;
     }
 
     .kpi-grid {
@@ -150,8 +151,7 @@
       </div>
     </div>
     <p style="font-size:0.78rem; color:var(--muted); margin-top:8px;">
-      Cascada de modelos: <code>gemini-2.5-flash</code> → <code>gemini-2.5-pro</code> → <code>gemini-2.0-flash</code> → <code>gemini-1.5-flash</code> → <code>gemini-1.5-pro</code>.
-      <br>El factor <b>k</b> representa cuánto sube la glicemia (mg/dL) por cada punto de Carga Glicémica (referencia estándar: 3.0–3.5 adulto sano).
+      Cascada dinámica + respaldo: descubre los modelos activos de tu clave y prueba en cascada (<code>gemini-2.5-flash</code>, <code>gemini-2.5-pro</code>, <code>gemini-2.5-flash-lite</code>, <code>gemini-2.0-flash</code>, etc.).
     </p>
   </section>
 
@@ -257,11 +257,7 @@
   </section>
 
   <script>
-    // =========================================================================
-    // BASE DE DATOS DE ÍNDICE GLICÉMICO EXTRAÍDA DEL PDF ADJUNTO
-    // =========================================================================
     const GI_DATABASE = [
-      // IG > 50
       ["Sirope de maíz", 115], ["Cerveza*", 110], ["Almidones modificados", 100], ["Glucosa", 100],
       ["Sirope de trigo / arroz", 100], ["Sirope de glucosa", 100], ["Harina de arroz", 95],
       ["Fécula de patata", 95], ["Patatas al horno", 95], ["Patatas fritas", 95],
@@ -295,8 +291,6 @@
       ["Ketchup", 55], ["Lasañas de trigo duro", 55], ["Mostaza con azúcar", 55], ["Nutella", 55],
       ["Papaya fresca", 55], ["Melocotones en almíbar", 55], ["Arroz rojo", 55], ["Sirope de achicoria", 55],
       ["Spaghettis harina blanca bien cocidos", 55], ["Sushi", 55], ["Tagliatelles bien cocidos", 55],
-
-      // IG 36 - 50
       ["All Bran", 50], ["Barritas cereales sin azúcar", 50], ["Biscuits integrales sin azúcar", 50],
       ["Couscous sémola integral", 50], ["Jugo arándanos sin azúcar", 50], ["Jugo de piña sin azúcar", 50],
       ["Kaki", 50], ["Macarrones de trigo duro", 50], ["Muesli sin azúcar", 50], ["Pan de quinoa (65%)", 50],
@@ -314,8 +308,6 @@
       ["Pan 100% integral levadura madre", 40], ["Pepino", 40], ["Puré de sésamo", 40],
       ["Galletas integrales sin azúcar", 40], ["Trigo sarraceno integral", 40], ["Spaghettis al dente (5 min)", 40],
       ["Fideos de trigo duro", 40],
-
-      // IG <= 35
       ["Albaricoques secos", 35], ["Amaranto", 35], ["Chirimoya", 35], ["Cacao sin azúcar", 35],
       ["Nectarinas", 35], ["Cassoulet", 35], ["Apio crudo", 35], ["Membrillo", 35], ["Garbanzos", 35],
       ["Harina de garbanzos", 35], ["Granada", 35], ["Judías negras", 35], ["Judías rojas", 35],
@@ -339,8 +331,6 @@
       ["Pistacho", 15], ["Puerro", 15], ["Pimientos", 15], ["Ensalada verde / lechuga", 15],
       ["Salsa de soja Tamari sin azúcar", 15], ["Salvado de trigo / avena", 15], ["Tofu de soja", 15],
       ["Aguacate", 10], ["Crustáceos (langosta, cangrejo)", 5], ["Especias", 5], ["Vinagre balsámico", 5],
-
-      // IG 0
       ["Carne (buey, res, cerdo, cordero)", 0], ["Aves (pollo, pavo, pato)", 0],
       ["Todos los pescados", 0], ["Frutos del mar (gambas, ostras)", 0], ["Huevos", 0],
       ["Quesos** (gruyere, parmesano, feta, etc.)", 0], ["Crema fresca**", 0],
@@ -348,11 +338,12 @@
       ["Caldo de carne / pollo", 0], ["Café, tés e infusiones sin azúcar", 0]
     ];
 
-    // Modelos en cascada (del más nuevo/rápido a respaldo)
-    const MODEL_CASCADE = [
+    const FALLBACK_MODELS = [
       "gemini-2.5-flash",
       "gemini-2.5-pro",
+      "gemini-2.5-flash-lite",
       "gemini-2.0-flash",
+      "gemini-2.0-flash-lite",
       "gemini-1.5-flash",
       "gemini-1.5-pro"
     ];
@@ -360,9 +351,8 @@
     let base64Image = null;
     let imageMime = "image/jpeg";
     let currentItems = [];
-    let currentBufferFactor = 1.0; // Amortiguación por grasas/proteínas/fibra
+    let currentBufferFactor = 1.0;
 
-    // Elementos DOM
     const apiKeyInput = document.getElementById("apiKey");
     const factorKInput = document.getElementById("factorK");
     const saveKeyBtn = document.getElementById("saveKeyBtn");
@@ -377,7 +367,6 @@
     const dbSearch = document.getElementById("dbSearch");
     const dbTableBody = document.getElementById("dbTableBody");
 
-    // Cargar configuración guardada
     apiKeyInput.value = localStorage.getItem("gemini_api_key") || "";
     factorKInput.value = localStorage.getItem("gluco_factor_k") || "3.2";
 
@@ -392,7 +381,6 @@
       if (currentItems.length > 0) renderResults();
     });
 
-    // Renderizar tabla de referencia del PDF
     function renderDB(filter = "") {
       const q = filter.toLowerCase();
       dbTableBody.innerHTML = GI_DATABASE
@@ -407,21 +395,48 @@
     renderDB();
     dbSearch.addEventListener("input", (e) => renderDB(e.target.value));
 
-    // Subida de imagen
-    imageInput.addEventListener("change", (e) => {
+    // Comprime un poco si la foto del móvil es enorme para evitar payload pesado
+    function processImageFile(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxDim = 1280;
+            let { width, height } = img;
+            if (width > maxDim || height > maxDim) {
+              const ratio = Math.min(maxDim / width, maxDim / height);
+              width = Math.round(width * ratio);
+              height = Math.round(height * ratio);
+            }
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+            const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
+            resolve({
+              dataUrl,
+              base64: dataUrl.split(",")[1],
+              mime: "image/jpeg"
+            });
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    imageInput.addEventListener("change", async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      imageMime = file.type || "image/jpeg";
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result;
-        previewImg.src = dataUrl;
-        previewImg.style.display = "block";
-        previewText.style.display = "none";
-        base64Image = dataUrl.split(",")[1];
-        analyzeBtn.disabled = false;
-      };
-      reader.readAsDataURL(file);
+      const processed = await processImageFile(file);
+      previewImg.src = processed.dataUrl;
+      previewImg.style.display = "block";
+      previewText.style.display = "none";
+      base64Image = processed.base64;
+      imageMime = processed.mime;
+      analyzeBtn.disabled = false;
     });
 
     function showStatus(msg) {
@@ -429,45 +444,100 @@
       statusBox.textContent = msg;
     }
 
-    // Llamada en cascada a Gemini
-    async function callGeminiCascade(prompt, imgBase64, mimeType, apiKey) {
-      let lastError = null;
-      for (const model of MODEL_CASCADE) {
-        showStatus(`Analizando con ${model}...`);
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    // Descubre modelos activos de la API Key para ponerlos al inicio de la cascada
+    async function discoverModels(apiKey) {
+      const discovered = [];
+      for (const apiVer of ["v1beta", "v1"]) {
         try {
+          const res = await fetch(`https://generativelanguage.googleapis.com/${apiVer}/models?key=${encodeURIComponent(apiKey)}`);
+          if (!res.ok) continue;
+          const data = await res.json();
+          if (Array.isArray(data.models)) {
+            for (const m of data.models) {
+              const supportsGen = Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent");
+              const shortName = (m.name || "").replace(/^models\//, "");
+              if (supportsGen && shortName.includes("gemini") && !shortName.includes("embedding") && !shortName.includes("imagen")) {
+                discovered.push({ model: shortName, apiVer });
+              }
+            }
+          }
+          if (discovered.length > 0) break;
+        } catch (_) {}
+      }
+
+      // Ordenar priorizando flash y pro más recientes
+      discovered.sort((a, b) => {
+        const score = (n) => (n.includes("2.5") ? 100 : n.includes("2.0") ? 80 : n.includes("1.5") ? 50 : 10)
+                         + (n.includes("flash") ? 10 : n.includes("pro") ? 8 : 0);
+        return score(b.model) - score(a.model);
+      });
+
+      const merged = [...discovered];
+      for (const fm of FALLBACK_MODELS) {
+        if (!merged.some(x => x.model === fm)) {
+          merged.push({ model: fm, apiVer: "v1beta" });
+        }
+      }
+      return merged;
+    }
+
+    async function callGeminiCascade(prompt, imgBase64, mimeType, apiKey) {
+      const logs = [];
+      showStatus("Consultando modelos disponibles para tu API Key...");
+      const cascadeList = await discoverModels(apiKey);
+
+      for (const entry of cascadeList) {
+        const { model, apiVer } = entry;
+        logs.push(`• Probando ${model} (${apiVer})...`);
+        showStatus(logs.join("\n"));
+
+        const url = `https://generativelanguage.googleapis.com/${apiVer}/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        try {
+          const body = {
+            contents: [{
+              parts: [
+                { text: prompt },
+                { inlineData: { mimeType, data: imgBase64 } }
+              ]
+            }],
+            generationConfig: {
+              temperature: 0.2
+            }
+          };
+
+          // responseMimeType JSON funciona en v1beta; en v1 a veces conviene pedir JSON puro en el prompt
+          if (apiVer === "v1beta") {
+            body.generationConfig.responseMimeType = "application/json";
+          }
+
           const res = await fetch(url, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{
-                parts: [
-                  { text: prompt },
-                  { inlineData: { mimeType, data: imgBase64 } }
-                ]
-              }],
-              generationConfig: {
-                temperature: 0.2,
-                responseMimeType: "application/json"
-              }
-            })
+            body: JSON.stringify(body)
           });
 
           if (!res.ok) {
-            const errText = await res.text();
-            throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+            let detail = "";
+            try {
+              const errJson = await res.json();
+              detail = errJson?.error?.message || JSON.stringify(errJson);
+            } catch (_) {
+              detail = await res.text();
+            }
+            throw new Error(`HTTP ${res.status}: ${detail.slice(0, 120)}`);
           }
 
           const data = await res.json();
           const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
           if (!text) throw new Error("Respuesta vacía del modelo.");
-          return { text, model };
+          return { text, model, apiVer, logs };
         } catch (err) {
-          console.warn(`Falló ${model}:`, err.message);
-          lastError = err;
+          logs[logs.length - 1] = `✗ ${model} (${apiVer}) -> ${err.message}`;
+          showStatus(logs.join("\n"));
         }
       }
-      throw new Error(`Todos los modelos fallaron. Último error: ${lastError?.message}`);
+
+      throw new Error(`Todos los modelos fallaron:\n${logs.join("\n")}`);
     }
 
     analyzeBtn.addEventListener("click", async () => {
@@ -480,17 +550,21 @@
       if (!base64Image) return;
 
       analyzeBtn.disabled = true;
-      const giRef = GI_DATABASE.map(([n, g]) => `${n}:${g}`).join(", ");
+
+      // Resumen compacto pero fiel de la tabla y reglas del PDF
+      const summaryGI = GI_DATABASE.map(([n, g]) => `${n}=${g}`).join("; ");
 
       const prompt = `
-Eres un nutricionista especialista en Índice Glicémico. Analiza la imagen del plato de comida.
-1. Identifica cada alimento visible.
-2. Estima su peso aproximado en gramos.
-3. Estima los gramos de carbohidratos netos de esa porción.
-4. Asigna el Índice Glicémico (IG) usando PRIORITARIAMENTE esta tabla de referencia: [${giRef}].
-5. Si el plato contiene una buena cantidad de proteína (IG 0), grasa saludable o fibra verde, sugiere un factor de amortiguación del pico glicémico ("buffer_factor") entre 0.75 (mucha proteína/fibra/grasa) y 1.0 (solo carbohidratos refinados).
+Eres un nutricionista especialista en Índice Glicémico (IG) y Carga Glicémica (CG).
+Analiza la imagen del plato de comida:
+1. Identifica cada alimento visible (y su grado de madurez/cocción si es relevante, p. ej., plátano maduro IG 60 vs plátano verde IG 45 vs cocido IG 70).
+2. Estima su peso aproximado en gramos ("peso_g").
+3. Estima los gramos de carbohidratos netos de esa porción ("carbohidratos_g").
+4. Asigna el Índice Glicémico ("ig") según esta tabla del documento:
+${summaryGI}
+5. Si el plato tiene proteína (IG 0), grasa o fibra verde, estima "buffer_factor" entre 0.75 y 1.0 para amortiguar el pico; si son carbohidratos solos, usa 1.0.
 
-Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
+Responde ÚNICAMENTE con JSON válido (sin markdown ni texto extra):
 {
   "alimentos": [
     {
@@ -501,19 +575,21 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
     }
   ],
   "buffer_factor": number,
-  "notas": "Explicación breve en español de la combinación del plato y recomendaciones según la dieta del índice glicémico."
+  "notas": "Explicación breve en español aplicando principios de IG, CG (* y **) y consejos del documento."
 }
 `;
 
       try {
-        const { text, model } = await callGeminiCascade(prompt, base64Image, imageMime, apiKey);
+        const { text, model, apiVer, logs } = await callGeminiCascade(prompt, base64Image, imageMime, apiKey);
         const cleanJson = text.replace(/```json|```/g, "").trim();
         const parsed = JSON.parse(cleanJson);
 
         currentItems = Array.isArray(parsed.alimentos) ? parsed.alimentos : [];
         currentBufferFactor = (parsed.buffer_factor >= 0.7 && parsed.buffer_factor <= 1.0) ? parsed.buffer_factor : 1.0;
 
-        document.getElementById("modelUsed").textContent = `✓ Análisis completado con: ${model} | Factor amortiguación por proteínas/grasas/fibra: ${currentBufferFactor.toFixed(2)}`;
+        document.getElementById("modelUsed").textContent =
+          `✓ Respondido por: ${model} (${apiVer}) | Amortiguación: ${currentBufferFactor.toFixed(2)}`;
+
         const aiNotes = document.getElementById("aiNotes");
         if (parsed.notas) {
           aiNotes.style.display = "block";
@@ -523,10 +599,10 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
         }
 
         resultCard.style.display = "block";
-        showStatus("Análisis listo. Puedes editar cualquier peso, carbohidrato o IG en la tabla para recalcular.");
+        showStatus(`${logs.join("\n")}\n\n✓ Análisis completado con ${model}.`);
         renderResults();
       } catch (err) {
-        showStatus("Error: " + err.message);
+        showStatus(`Error: ${err.message}`);
       } finally {
         analyzeBtn.disabled = false;
       }
@@ -579,7 +655,6 @@ Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
       else if (totalCG < 20) badge.innerHTML = `<span class="badge mid">Carga Media (10–19)</span>`;
       else badge.innerHTML = `<span class="badge high">Carga Alta (≥20)</span>`;
 
-      // Listeners de edición
       foodTableBody.querySelectorAll("input").forEach(inp => {
         inp.addEventListener("change", (e) => {
           const i = Number(e.target.dataset.idx);
