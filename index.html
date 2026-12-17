@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GlucoFoto IA — Estimador de Carga e Impacto Glicémico</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-light: #273549;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #10b981;
+      --primary-dark: #059669;
+      --warning: #f59e0b;
+      --danger: #ef4444;
+      --info: #38bdf8;
+      --border: #334155;
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding: 14px; max-width: 820px; margin: 0 auto; line-height: 1.5; }
+    h1 { font-size: 1.45rem; display: flex; align-items: center; gap: 8px; }
+    h2 { font-size: 1.1rem; margin-bottom: 10px; color: var(--info); }
+    p.sub { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      margin-top: 14px;
+    }
+
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    input[type="text"], input[type="password"], input[type="number"], select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b1220;
+      color: var(--text);
+      font-size: 0.95rem;
+    }
+
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; }
+    .row > div { flex: 1; min-width: 140px; }
+
+    button {
+      background: var(--primary);
+      color: #041f14;
+      border: none;
+      padding: 11px 16px;
+      border-radius: 10px;
+      font-weight: 700;
+      cursor: pointer;
+      font-size: 0.95rem;
+      transition: 0.2s;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    button:hover { background: var(--primary-dark); color: #fff; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    button.secondary { background: var(--card-light); color: var(--text); border: 1px solid var(--border); }
+    button.danger { background: rgba(239,68,68,0.18); color: #fca5a5; border: 1px solid var(--danger); padding: 6px 10px; font-size: 0.8rem; }
+
+    .preview-box {
+      margin-top: 12px;
+      text-align: center;
+      border: 2px dashed var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      background: #0b1220;
+    }
+    .preview-box img { max-width: 100%; max-height: 290px; border-radius: 10px; display: none; margin: 0 auto; }
+
+    .status {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      display: none;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .kpi {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+    }
+    .kpi .val { font-size: 1.55rem; font-weight: 800; margin-top: 4px; }
+    .kpi .lbl { font-size: 0.78rem; color: var(--muted); }
+
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+    .badge.low { background: rgba(16,185,129,0.2); color: #6ee7b7; }
+    .badge.mid { background: rgba(245,158,11,0.2); color: #fcd34d; }
+    .badge.high { background: rgba(239,68,68,0.2); color: #fca5a5; }
+
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 0.86rem; }
+    th, td { border-bottom: 1px solid var(--border); padding: 8px 6px; text-align: left; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; font-size: 0.78rem; }
+    td input { padding: 5px 6px; font-size: 0.84rem; width: 68px; }
+
+    .table-wrap { overflow-x: auto; }
+    .note { font-size: 0.82rem; color: var(--muted); margin-top: 10px; background: #0b1220; padding: 10px; border-radius: 10px; border-left: 3px solid var(--warning); }
+    .tips { font-size: 0.84rem; color: #cbd5e1; padding-left: 18px; }
+    .tips li { margin-bottom: 5px; }
+  </style>
+</head>
+<body>
+
+  <header class="card" style="margin-top:0;">
+    <h1>🍽️ GlucoFoto IA</h1>
+    <p class="sub">Estima el peso, la Carga Glicémica (CG) y el incremento aproximado de glicemia (Δ mg/dL) de un plato usando la tabla oficial de Índice Glicémico.</p>
+  </header>
+
+  <!-- Configuración API -->
+  <section class="card">
+    <h2>1. Configuración de API y Sensibilidad</h2>
+    <div class="row">
+      <div style="flex:2;">
+        <label for="apiKey">API Key de Google Gemini</label>
+        <input type="password" id="apiKey" placeholder="Pega tu clave AIza..." />
+      </div>
+      <div>
+        <label for="factorK">Factor sensibilidad (k mg/dL por CG)</label>
+        <input type="number" id="factorK" value="3.2" step="0.1" min="0.5" max="10" />
+      </div>
+      <div style="flex:0; min-width:auto;">
+        <button id="saveKeyBtn" class="secondary">💾 Guardar</button>
+      </div>
+    </div>
+    <p style="font-size:0.78rem; color:var(--muted); margin-top:8px;">
+      Cascada de modelos: <code>gemini-2.5-flash</code> → <code>gemini-2.5-pro</code> → <code>gemini-2.0-flash</code> → <code>gemini-1.5-flash</code> → <code>gemini-1.5-pro</code>.
+      <br>El factor <b>k</b> representa cuánto sube la glicemia (mg/dL) por cada punto de Carga Glicémica (referencia estándar: 3.0–3.5 adulto sano).
+    </p>
+  </section>
+
+  <!-- Captura de Foto -->
+  <section class="card">
+    <h2>2. Foto del Plato</h2>
+    <div class="row">
+      <div>
+        <input type="file" id="imageInput" accept="image/*" capture="environment" />
+      </div>
+      <div style="flex:0; min-width:auto;">
+        <button id="analyzeBtn" disabled>🔍 Analizar Plato</button>
+      </div>
+    </div>
+    <div class="preview-box">
+      <img id="previewImg" alt="Vista previa del plato" />
+      <p id="previewText" style="color:var(--muted); font-size:0.88rem;">Toma o sube una foto clara del plato (ideal incluir un cubierto como referencia de tamaño).</p>
+    </div>
+    <div id="statusBox" class="status"></div>
+  </section>
+
+  <!-- Resultados -->
+  <section class="card" id="resultCard" style="display:none;">
+    <h2>3. Resultado Estimado del Plato</h2>
+    <p id="modelUsed" style="font-size:0.8rem; color:var(--primary); margin-bottom:6px;"></p>
+
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="lbl">Carga Glicémica Total (CG)</div>
+        <div class="val" id="totalCG">0.0</div>
+        <div id="cgBadge"></div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Subida Estimada (Δ Glicemia)</div>
+        <div class="val" id="deltaGlu">+0 mg/dL</div>
+        <div class="lbl" id="deltaNote">Con amortiguación si aplica</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">Carbohidratos Netos Totales</div>
+        <div class="val" id="totalCarbs">0 g</div>
+      </div>
+      <div class="kpi">
+        <div class="lbl">IG Promedio Ponderado</div>
+        <div class="val" id="avgIG">0</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Alimento</th>
+            <th>Peso (g)</th>
+            <th>Carbs (g)</th>
+            <th>IG</th>
+            <th>CG</th>
+            <th>Clasif.</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="foodTableBody"></tbody>
+      </table>
+    </div>
+
+    <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="secondary" id="addRowBtn">➕ Añadir alimento manual</button>
+    </div>
+
+    <div id="aiNotes" class="note" style="display:none;"></div>
+
+    <div class="note" style="border-left-color: var(--info); margin-top:10px;">
+      <b>Aviso médico:</b> Este cálculo es una estimación matemática basada en la Carga Glicémica (IG × carbohidratos / 100) y visión artificial. No mide tu glicemia actual ni sustituye un glucómetro o indicación médica.
+    </div>
+  </section>
+
+  <!-- Base de datos y Guía del PDF -->
+  <section class="card">
+    <h2>4. Referencia Rápida — Tabla del Documento</h2>
+    <div class="row" style="margin-bottom:8px;">
+      <div>
+        <input type="text" id="dbSearch" placeholder="Buscar alimento en la tabla (ej: arroz, zanahoria, pan, plátano)..." />
+      </div>
+    </div>
+    <div class="table-wrap" style="max-height:220px; overflow-y:auto;">
+      <table>
+        <thead>
+          <tr><th>Alimento</th><th>IG</th><th>Categoría</th></tr>
+        </thead>
+        <tbody id="dbTableBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>5. Principios Nutricionales Clave</h2>
+    <ul class="tips">
+      <li><b>Clasificación IG (Glucosa = 100):</b> Bajo ≤ 35 · Medio 36–50 · Elevado > 50.</li>
+      <li><b>Proporción ideal de dieta:</b> 50–55% carbohidratos de baja respuesta glicémica, 25–30% grasas y 15–25% proteínas.</li>
+      <li><b>Alimentos con (*):</b> Tienen IG elevado pero su carga glicémica es débil en pequeñas cantidades (ej. zanahoria cocida, sandía, calabaza, melón, remolacha cocida).</li>
+      <li><b>Lácteos (**):</b> Aunque tienen IG bajo (~30), su carga glicémica es elevada y casi no varía entre entera y 0% grasa.</li>
+      <li><b>Preparación recomendada:</b> Plancha, vapor, hervido, horno o papillote. Evitar frituras, microondas y azúcares añadidos. Beber 2 vasos de agua antes de comer y masticar despacio.</li>
+    </ul>
+  </section>
+
+  <script>
+    // =========================================================================
+    // BASE DE DATOS DE ÍNDICE GLICÉMICO EXTRAÍDA DEL PDF ADJUNTO
+    // =========================================================================
+    const GI_DATABASE = [
+      // IG > 50
+      ["Sirope de maíz", 115], ["Cerveza*", 110], ["Almidones modificados", 100], ["Glucosa", 100],
+      ["Sirope de trigo / arroz", 100], ["Sirope de glucosa", 100], ["Harina de arroz", 95],
+      ["Fécula de patata", 95], ["Patatas al horno", 95], ["Patatas fritas", 95],
+      ["Pan sin gluten", 90], ["Puré de patata instantáneo", 90], ["Arroz aglutinante", 90],
+      ["Zanahorias cocidas*", 85], ["Apio cocido*", 85], ["Corn flakes", 85], ["Harina de trigo blanca", 85],
+      ["Pastel de arroz", 85], ["Leche de arroz", 85], ["Maicena (almidón de maíz)", 85],
+      ["Nabo cocido*", 85], ["Pan de hamburguesas", 85], ["Pan de miga", 85], ["Chirivía*", 85],
+      ["Pop corn sin azúcar", 85], ["Arroz precocido (cocción rápida)", 85], ["Galletas de arroz / arroz soufflé", 85],
+      ["Tapioca", 85], ["Habas cocidas", 80], ["Patatas en puré", 80], ["Calabacines diversos*", 75],
+      ["Donuts", 75], ["Gofres con azúcar", 75], ["Lasaña de trigo refinado", 75], ["Sandía*", 75],
+      ["Calabazas*", 75], ["Arroz con leche azucarada", 75], ["Kellogg's Special K", 75],
+      ["Baguette de pan blanco", 70], ["Plátano-banana cocido", 70], ["Biscotes harina blanca", 70],
+      ["Papilla de harina de maíz", 70], ["Brioche", 70], ["Cereales refinados azucarados", 70],
+      ["Patatas chips", 70], ["Colas / sodas / gaseosas", 70], ["Croissant", 70], ["Dátiles", 70],
+      ["Harina de maíz", 70], ["Gnocchi", 70], ["Melaza", 70], ["Mijo", 70],
+      ["Pastas de trigo refinado", 70], ["Pan ácimo de harina blanca", 70], ["Pan de arroz", 70],
+      ["Polenta / sémola de maíz", 70], ["Patatas asadas peladas", 70], ["Raviolis de trigo refinado", 70],
+      ["Risotto", 70], ["Arroz blanco estándar", 70], ["Colinabo", 70], ["Azúcar blanco (sacarosa)", 70],
+      ["Azúcar moreno (integral)", 70], ["Tacos (comida mexicana)", 70], ["Bebida de piña", 65],
+      ["Remolacha cocida*", 65], ["Confitura estándar azucarada", 63], ["Couscous / sémola", 65],
+      ["Harina de espelta refinada", 65], ["Harina de castañas", 65], ["Harina de trigo semi integral", 65],
+      ["Fruto del pan / árbol del pan", 65], ["Gelatina azucarada", 65], ["Maíz en grano", 65],
+      ["Muesli con azúcar/miel", 65], ["Pastas / raviolis", 65], ["Pan con chocolate", 65],
+      ["Patatas cocidas sin piel", 65], ["Uvas pasas", 65], ["Sorbetes azucarados", 65],
+      ["Dulce de membrillo", 65], ["Albaricoque en almíbar", 60], ["Plátanos maduros", 60],
+      ["Castañas", 60], ["Crema helada clásica", 60], ["Harina de trigo integral", 60],
+      ["Mayonesa industrial", 60], ["Melón*", 60], ["Miel", 60], ["Azúcar cristalizado", 60],
+      ["Pan de leche", 60], ["Pizza estándar harina blanca", 60], ["Polvo de chocolate azucarado", 60],
+      ["Raviolis de trigo duro", 60], ["Arroz largo blanco", 60], ["Arroz perfumado (jazmín)", 60],
+      ["Sémola de trigo duro", 60], ["Biscuit", 55], ["Jugo de mango sin azúcar", 55],
+      ["Ketchup", 55], ["Lasañas de trigo duro", 55], ["Mostaza con azúcar", 55], ["Nutella", 55],
+      ["Papaya fresca", 55], ["Melocotones en almíbar", 55], ["Arroz rojo", 55], ["Sirope de achicoria", 55],
+      ["Spaghettis harina blanca bien cocidos", 55], ["Sushi", 55], ["Tagliatelles bien cocidos", 55],
+
+      // IG 36 - 50
+      ["All Bran", 50], ["Barritas cereales sin azúcar", 50], ["Biscuits integrales sin azúcar", 50],
+      ["Couscous sémola integral", 50], ["Jugo arándanos sin azúcar", 50], ["Jugo de piña sin azúcar", 50],
+      ["Kaki", 50], ["Macarrones de trigo duro", 50], ["Muesli sin azúcar", 50], ["Pan de quinoa (65%)", 50],
+      ["Batatas", 50], ["Pastas completas trigo entero", 50], ["Arroz basmati grano largo", 50],
+      ["Arroz integral", 50], ["Surimi (palitos cangrejo)", 50], ["Pan Wasa ligero", 50],
+      ["Arándanos rojos", 45], ["Piña fruta fresca", 45], ["Plátano verde", 45], ["Plátano crudo", 45],
+      ["Harina integral de trigo", 45], ["Capellini", 45], ["Cereales completos sin azúcar", 45],
+      ["Couscous integral", 45], ["Pan integral de espelta", 45], ["Jugo de naranja exprimido", 45],
+      ["Jugo de pomelo", 45], ["Kiwi*", 45], ["Mango fruta fresca", 45], ["Pan tostado integral sin azúcar", 45],
+      ["Pan integral estándar", 45], ["Guisantes (bote)", 45], ["Zumo fresco de uva", 45],
+      ["Arroz basmati integral", 45], ["Salsa de tomate con azúcar", 45], ["Centeno integral (pan/harina)", 40],
+      ["Avena", 40], ["Mantequilla de cacahuete sin azúcar", 40], ["Harina de quinoa", 40],
+      ["Habas crudas", 40], ["Higos secos", 40], ["Copos de avena crudos", 40], ["Judías rojas (bote)", 40],
+      ["Jugo de manzana sin azúcar", 40], ["Lactosa", 40], ["Leche de coco", 40],
+      ["Pan 100% integral levadura madre", 40], ["Pepino", 40], ["Puré de sésamo", 40],
+      ["Galletas integrales sin azúcar", 40], ["Trigo sarraceno integral", 40], ["Spaghettis al dente (5 min)", 40],
+      ["Fideos de trigo duro", 40],
+
+      // IG <= 35
+      ["Albaricoques secos", 35], ["Amaranto", 35], ["Chirimoya", 35], ["Cacao sin azúcar", 35],
+      ["Nectarinas", 35], ["Cassoulet", 35], ["Apio crudo", 35], ["Membrillo", 35], ["Garbanzos", 35],
+      ["Harina de garbanzos", 35], ["Granada", 35], ["Judías negras", 35], ["Judías rojas", 35],
+      ["Jugo de tomate", 35], ["Mostaza de Dijon sin azúcar", 35], ["Coco (fruto seco)", 35],
+      ["Naranjas frescas", 35], ["Pan cereales germinados", 35], ["Pastas integrales al dente", 35],
+      ["Melocotones frescos", 35], ["Guisantes frescos", 35], ["Ciruelas", 35], ["Quinoa", 35],
+      ["Arroz salvaje", 35], ["Salsa de tomate sin azúcar", 35], ["Tomates secos", 35],
+      ["Pipas de girasol", 35], ["Pan Wasa fibras (24%)", 35], ["Albaricoques frescos", 30],
+      ["Ajo", 30], ["Remolacha cruda", 30], ["Zanahoria cruda", 30], ["Queso blanco natural fresco", 30],
+      ["Maracuyá", 30], ["Judías verdes", 30], ["Leche de almendras", 30], ["Leche de soja", 30],
+      ["Leche entera o descremada**", 30], ["Lentejas", 30], ["Mandarinas / clementinas", 30],
+      ["Nabo crudo", 30], ["Pomelo", 30], ["Peras frescas", 30], ["Manzana fresca", 30],
+      ["Tomates", 30], ["Fideos de soja / chinos", 30], ["Yogur natural**", 30],
+      ["Arándanos / mirtilo", 25], ["Cerezas", 25], ["Chocolate negro >70%", 25], ["Harina de soja", 25],
+      ["Alubias", 25], ["Fresas", 25], ["Judías de soja", 25], ["Hummus", 25], ["Lentejas verdes", 25],
+      ["Moras", 25], ["Alcachofas", 20], ["Berenjena", 20], ["Chocolate negro >85%", 20], ["Limón", 20],
+      ["Palmitos", 20], ["Ratatouille", 20], ["Yogur de soja natural", 20], ["Almendras", 15],
+      ["Espárragos", 15], ["Acelgas", 15], ["Brócoli", 15], ["Cacahuetes", 15], ["Champiñón", 15],
+      ["Coles / repollo", 15], ["Coles de Bruselas", 15], ["Coliflor", 15], ["Calabacín", 15],
+      ["Espinacas", 15], ["Nueces", 15], ["Cebollas", 15], ["Aceitunas", 15], ["Pesto", 15],
+      ["Pistacho", 15], ["Puerro", 15], ["Pimientos", 15], ["Ensalada verde / lechuga", 15],
+      ["Salsa de soja Tamari sin azúcar", 15], ["Salvado de trigo / avena", 15], ["Tofu de soja", 15],
+      ["Aguacate", 10], ["Crustáceos (langosta, cangrejo)", 5], ["Especias", 5], ["Vinagre balsámico", 5],
+
+      // IG 0
+      ["Carne (buey, res, cerdo, cordero)", 0], ["Aves (pollo, pavo, pato)", 0],
+      ["Todos los pescados", 0], ["Frutos del mar (gambas, ostras)", 0], ["Huevos", 0],
+      ["Quesos** (gruyere, parmesano, feta, etc.)", 0], ["Crema fresca**", 0],
+      ["Aceites (oliva, girasol)", 0], ["Mayonesa natural", 0], ["Charcutería (jamón)", 0],
+      ["Caldo de carne / pollo", 0], ["Café, tés e infusiones sin azúcar", 0]
+    ];
+
+    // Modelos en cascada (del más nuevo/rápido a respaldo)
+    const MODEL_CASCADE = [
+      "gemini-2.5-flash",
+      "gemini-2.5-pro",
+      "gemini-2.0-flash",
+      "gemini-1.5-flash",
+      "gemini-1.5-pro"
+    ];
+
+    let base64Image = null;
+    let imageMime = "image/jpeg";
+    let currentItems = [];
+    let currentBufferFactor = 1.0; // Amortiguación por grasas/proteínas/fibra
+
+    // Elementos DOM
+    const apiKeyInput = document.getElementById("apiKey");
+    const factorKInput = document.getElementById("factorK");
+    const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const imageInput = document.getElementById("imageInput");
+    const previewImg = document.getElementById("previewImg");
+    const previewText = document.getElementById("previewText");
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const statusBox = document.getElementById("statusBox");
+    const resultCard = document.getElementById("resultCard");
+    const foodTableBody = document.getElementById("foodTableBody");
+    const addRowBtn = document.getElementById("addRowBtn");
+    const dbSearch = document.getElementById("dbSearch");
+    const dbTableBody = document.getElementById("dbTableBody");
+
+    // Cargar configuración guardada
+    apiKeyInput.value = localStorage.getItem("gemini_api_key") || "";
+    factorKInput.value = localStorage.getItem("gluco_factor_k") || "3.2";
+
+    saveKeyBtn.addEventListener("click", () => {
+      localStorage.setItem("gemini_api_key", apiKeyInput.value.trim());
+      localStorage.setItem("gluco_factor_k", factorKInput.value);
+      showStatus("Configuración guardada localmente en este dispositivo.");
+    });
+
+    factorKInput.addEventListener("input", () => {
+      localStorage.setItem("gluco_factor_k", factorKInput.value);
+      if (currentItems.length > 0) renderResults();
+    });
+
+    // Renderizar tabla de referencia del PDF
+    function renderDB(filter = "") {
+      const q = filter.toLowerCase();
+      dbTableBody.innerHTML = GI_DATABASE
+        .filter(([name]) => name.toLowerCase().includes(q))
+        .map(([name, ig]) => {
+          const cat = ig <= 35 ? `<span class="badge low">Bajo (≤35)</span>`
+                    : ig <= 50 ? `<span class="badge mid">Medio (36–50)</span>`
+                    : `<span class="badge high">Alto (>50)</span>`;
+          return `<tr><td>${name}</td><td><b>${ig}</b></td><td>${cat}</td></tr>`;
+        }).join("");
+    }
+    renderDB();
+    dbSearch.addEventListener("input", (e) => renderDB(e.target.value));
+
+    // Subida de imagen
+    imageInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      imageMime = file.type || "image/jpeg";
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = reader.result;
+        previewImg.src = dataUrl;
+        previewImg.style.display = "block";
+        previewText.style.display = "none";
+        base64Image = dataUrl.split(",")[1];
+        analyzeBtn.disabled = false;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    function showStatus(msg) {
+      statusBox.style.display = "block";
+      statusBox.textContent = msg;
+    }
+
+    // Llamada en cascada a Gemini
+    async function callGeminiCascade(prompt, imgBase64, mimeType, apiKey) {
+      let lastError = null;
+      for (const model of MODEL_CASCADE) {
+        showStatus(`Analizando con ${model}...`);
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        try {
+          const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                parts: [
+                  { text: prompt },
+                  { inlineData: { mimeType, data: imgBase64 } }
+                ]
+              }],
+              generationConfig: {
+                temperature: 0.2,
+                responseMimeType: "application/json"
+              }
+            })
+          });
+
+          if (!res.ok) {
+            const errText = await res.text();
+            throw new Error(`HTTP ${res.status}: ${errText.slice(0, 140)}`);
+          }
+
+          const data = await res.json();
+          const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+          if (!text) throw new Error("Respuesta vacía del modelo.");
+          return { text, model };
+        } catch (err) {
+          console.warn(`Falló ${model}:`, err.message);
+          lastError = err;
+        }
+      }
+      throw new Error(`Todos los modelos fallaron. Último error: ${lastError?.message}`);
+    }
+
+    analyzeBtn.addEventListener("click", async () => {
+      const apiKey = apiKeyInput.value.trim();
+      if (!apiKey) {
+        showStatus("Por favor ingresa tu API Key de Google Gemini.");
+        apiKeyInput.focus();
+        return;
+      }
+      if (!base64Image) return;
+
+      analyzeBtn.disabled = true;
+      const giRef = GI_DATABASE.map(([n, g]) => `${n}:${g}`).join(", ");
+
+      const prompt = `
+Eres un nutricionista especialista en Índice Glicémico. Analiza la imagen del plato de comida.
+1. Identifica cada alimento visible.
+2. Estima su peso aproximado en gramos.
+3. Estima los gramos de carbohidratos netos de esa porción.
+4. Asigna el Índice Glicémico (IG) usando PRIORITARIAMENTE esta tabla de referencia: [${giRef}].
+5. Si el plato contiene una buena cantidad de proteína (IG 0), grasa saludable o fibra verde, sugiere un factor de amortiguación del pico glicémico ("buffer_factor") entre 0.75 (mucha proteína/fibra/grasa) y 1.0 (solo carbohidratos refinados).
+
+Devuelve ÚNICAMENTE un JSON válido con esta estructura exacta:
+{
+  "alimentos": [
+    {
+      "nombre": "string",
+      "peso_g": number,
+      "carbohidratos_g": number,
+      "ig": number
+    }
+  ],
+  "buffer_factor": number,
+  "notas": "Explicación breve en español de la combinación del plato y recomendaciones según la dieta del índice glicémico."
+}
+`;
+
+      try {
+        const { text, model } = await callGeminiCascade(prompt, base64Image, imageMime, apiKey);
+        const cleanJson = text.replace(/```json|```/g, "").trim();
+        const parsed = JSON.parse(cleanJson);
+
+        currentItems = Array.isArray(parsed.alimentos) ? parsed.alimentos : [];
+        currentBufferFactor = (parsed.buffer_factor >= 0.7 && parsed.buffer_factor <= 1.0) ? parsed.buffer_factor : 1.0;
+
+        document.getElementById("modelUsed").textContent = `✓ Análisis completado con: ${model} | Factor amortiguación por proteínas/grasas/fibra: ${currentBufferFactor.toFixed(2)}`;
+        const aiNotes = document.getElementById("aiNotes");
+        if (parsed.notas) {
+          aiNotes.style.display = "block";
+          aiNotes.innerHTML = `<b>Observaciones nutricionales:</b> ${parsed.notas}`;
+        } else {
+          aiNotes.style.display = "none";
+        }
+
+        resultCard.style.display = "block";
+        showStatus("Análisis listo. Puedes editar cualquier peso, carbohidrato o IG en la tabla para recalcular.");
+        renderResults();
+      } catch (err) {
+        showStatus("Error: " + err.message);
+      } finally {
+        analyzeBtn.disabled = false;
+      }
+    });
+
+    function renderResults() {
+      let totalCG = 0;
+      let totalCarbs = 0;
+      let weightedIGSum = 0;
+
+      foodTableBody.innerHTML = "";
+      currentItems.forEach((item, idx) => {
+        const carbs = Number(item.carbohidratos_g) || 0;
+        const ig = Number(item.ig) || 0;
+        const cg = (ig * carbs) / 100;
+
+        totalCG += cg;
+        totalCarbs += carbs;
+        weightedIGSum += ig * carbs;
+
+        const cls = ig <= 35 ? `<span class="badge low">Bajo</span>`
+                  : ig <= 50 ? `<span class="badge mid">Medio</span>`
+                  : `<span class="badge high">Alto</span>`;
+
+        const tr = document.createElement("tr");
+        tr.innerHTML = `
+          <td><input type="text" value="${item.nombre || ''}" style="width:140px;" data-idx="${idx}" data-field="nombre" /></td>
+          <td><input type="number" value="${item.peso_g || 0}" min="0" data-idx="${idx}" data-field="peso_g" /></td>
+          <td><input type="number" value="${carbs}" min="0" step="0.5" data-idx="${idx}" data-field="carbohidratos_g" /></td>
+          <td><input type="number" value="${ig}" min="0" max="120" data-idx="${idx}" data-field="ig" /></td>
+          <td><b>${cg.toFixed(1)}</b></td>
+          <td>${cls}</td>
+          <td><button class="danger" data-del="${idx}">✕</button></td>
+        `;
+        foodTableBody.appendChild(tr);
+      });
+
+      const k = parseFloat(factorKInput.value) || 3.2;
+      const deltaGlu = totalCG * k * currentBufferFactor;
+      const avgIG = totalCarbs > 0 ? (weightedIGSum / totalCarbs) : 0;
+
+      document.getElementById("totalCG").textContent = totalCG.toFixed(1);
+      document.getElementById("totalCarbs").textContent = `${totalCarbs.toFixed(1)} g`;
+      document.getElementById("avgIG").textContent = avgIG.toFixed(0);
+      document.getElementById("deltaGlu").textContent = `+${Math.round(deltaGlu)} mg/dL`;
+      document.getElementById("deltaNote").textContent = `k=${k} × amortiguación ${currentBufferFactor.toFixed(2)}`;
+
+      const badge = document.getElementById("cgBadge");
+      if (totalCG < 10) badge.innerHTML = `<span class="badge low">Carga Baja (&lt;10)</span>`;
+      else if (totalCG < 20) badge.innerHTML = `<span class="badge mid">Carga Media (10–19)</span>`;
+      else badge.innerHTML = `<span class="badge high">Carga Alta (≥20)</span>`;
+
+      // Listeners de edición
+      foodTableBody.querySelectorAll("input").forEach(inp => {
+        inp.addEventListener("change", (e) => {
+          const i = Number(e.target.dataset.idx);
+          const f = e.target.dataset.field;
+          currentItems[i][f] = f === "nombre" ? e.target.value : Number(e.target.value);
+          renderResults();
+        });
+      });
+
+      foodTableBody.querySelectorAll("button[data-del]").forEach(btn => {
+        btn.addEventListener("click", (e) => {
+          const i = Number(e.target.dataset.del);
+          currentItems.splice(i, 1);
+          renderResults();
+        });
+      });
+    }
+
+    addRowBtn.addEventListener("click", () => {
+      currentItems.push({ nombre: "Nuevo alimento", peso_g: 100, carbohidratos_g: 15, ig: 50 });
+      resultCard.style.display = "block";
+      renderResults();
+    });
+  </script>
+</body>
+</html>
