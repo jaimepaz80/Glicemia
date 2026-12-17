@@ -125,6 +125,7 @@
     .note { font-size: 0.82rem; color: var(--muted); margin-top: 10px; background: #0b1220; padding: 10px; border-radius: 10px; border-left: 3px solid var(--warning); }
     .tips { font-size: 0.84rem; color: #cbd5e1; padding-left: 18px; }
     .tips li { margin-bottom: 5px; }
+    details summary { cursor: pointer; font-size: 0.85rem; color: var(--info); font-weight: 600; margin-top: 10px; }
   </style>
 </head>
 <body>
@@ -136,23 +137,45 @@
 
   <!-- Configuración API -->
   <section class="card">
-    <h2>1. Configuración de API y Sensibilidad</h2>
+    <h2>1. Configuración de API y Factor K</h2>
     <div class="row">
       <div style="flex:2;">
         <label for="apiKey">API Key de Google Gemini</label>
         <input type="password" id="apiKey" placeholder="Pega tu clave AIza..." />
       </div>
       <div>
-        <label for="factorK">Factor sensibilidad (k mg/dL por CG)</label>
-        <input type="number" id="factorK" value="3.2" step="0.1" min="0.5" max="10" />
+        <label for="factorK">Factor K editable (mg/dL por CG)</label>
+        <input type="number" id="factorK" value="2.0" step="0.1" min="0.2" max="15" />
       </div>
       <div style="flex:0; min-width:auto;">
         <button id="saveKeyBtn" class="secondary">💾 Guardar</button>
       </div>
     </div>
     <p style="font-size:0.78rem; color:var(--muted); margin-top:8px;">
-      Cascada dinámica + respaldo: descubre los modelos activos de tu clave y prueba en cascada (<code>gemini-2.5-flash</code>, <code>gemini-2.5-pro</code>, <code>gemini-2.5-flash-lite</code>, <code>gemini-2.0-flash</code>, etc.).
+      Cascada limpia de modelos multimodales: prioriza <code>gemini-flash-latest</code> y <code>gemini-pro-latest</code> (excluyendo modelos TTS, imagen, audio, video o computer-use).
     </p>
+
+    <details>
+      <summary>Calibrar Factor K con glucómetro (opcional)</summary>
+      <div style="background:#0b1220; border:1px solid var(--border); border-radius:10px; padding:10px; margin-top:8px;">
+        <p style="font-size:0.8rem; color:var(--muted); margin-bottom:8px;">
+          Si ya calculaste un plato (CG total) y te mediste antes y después de comer, calcula tu factor K real:
+        </p>
+        <div class="row">
+          <div>
+            <label for="gluAntes">Glicemia antes (mg/dL)</label>
+            <input type="number" id="gluAntes" placeholder="Ej: 90" />
+          </div>
+          <div>
+            <label for="gluDespues">Glicemia pico después (mg/dL)</label>
+            <input type="number" id="gluDespues" placeholder="Ej: 135" />
+          </div>
+          <div style="flex:0; min-width:auto;">
+            <button type="button" id="calKBtn" class="secondary">Aplicar K</button>
+          </div>
+        </div>
+      </div>
+    </details>
   </section>
 
   <!-- Captura de Foto -->
@@ -338,15 +361,25 @@
       ["Caldo de carne / pollo", 0], ["Café, tés e infusiones sin azúcar", 0]
     ];
 
-    const FALLBACK_MODELS = [
-      "gemini-2.5-flash",
-      "gemini-2.5-pro",
-      "gemini-2.5-flash-lite",
+    // Modelos multimodales válidos priorizados (sin TTS, imagen, audio, video o computer-use)
+    const PREFERRED_MODELS = [
+      "gemini-flash-latest",
+      "gemini-pro-latest",
       "gemini-2.0-flash",
       "gemini-2.0-flash-lite",
       "gemini-1.5-flash",
       "gemini-1.5-pro"
     ];
+
+    const BLOCKED_KEYWORDS = [
+      "tts", "audio", "imagen", "image", "computer-use", "veo", "live", "embedding", "robotics"
+    ];
+
+    function isUsableVisionModel(name) {
+      const lower = name.toLowerCase();
+      if (!lower.includes("gemini")) return false;
+      return !BLOCKED_KEYWORDS.some(bad => lower.includes(bad));
+    }
 
     let base64Image = null;
     let imageMime = "image/jpeg";
@@ -356,6 +389,7 @@
     const apiKeyInput = document.getElementById("apiKey");
     const factorKInput = document.getElementById("factorK");
     const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const calKBtn = document.getElementById("calKBtn");
     const imageInput = document.getElementById("imageInput");
     const previewImg = document.getElementById("previewImg");
     const previewText = document.getElementById("previewText");
@@ -368,7 +402,7 @@
     const dbTableBody = document.getElementById("dbTableBody");
 
     apiKeyInput.value = localStorage.getItem("gemini_api_key") || "";
-    factorKInput.value = localStorage.getItem("gluco_factor_k") || "3.2";
+    factorKInput.value = localStorage.getItem("gluco_factor_k") || "2.0";
 
     saveKeyBtn.addEventListener("click", () => {
       localStorage.setItem("gemini_api_key", apiKeyInput.value.trim());
@@ -379,6 +413,26 @@
     factorKInput.addEventListener("input", () => {
       localStorage.setItem("gluco_factor_k", factorKInput.value);
       if (currentItems.length > 0) renderResults();
+    });
+
+    calKBtn.addEventListener("click", () => {
+      const antes = parseFloat(document.getElementById("gluAntes").value);
+      const despues = parseFloat(document.getElementById("gluDespues").value);
+      const totalCG = parseFloat(document.getElementById("totalCG").textContent);
+
+      if (isNaN(antes) || isNaN(despues) || despues <= antes) {
+        showStatus("Ingresa una glicemia posterior mayor que la anterior para calibrar K.");
+        return;
+      }
+      if (!totalCG || totalCG <= 0) {
+        showStatus("Primero analiza o agrega un plato con Carga Glicémica mayor a 0.");
+        return;
+      }
+      const newK = ((despues - antes) / (totalCG * currentBufferFactor)).toFixed(2);
+      factorKInput.value = newK;
+      localStorage.setItem("gluco_factor_k", newK);
+      renderResults();
+      showStatus(`Factor K calibrado a ${newK} mg/dL por CG según tu medición (${antes} → ${despues} mg/dL).`);
     });
 
     function renderDB(filter = "") {
@@ -395,7 +449,6 @@
     renderDB();
     dbSearch.addEventListener("input", (e) => renderDB(e.target.value));
 
-    // Comprime un poco si la foto del móvil es enorme para evitar payload pesado
     function processImageFile(file) {
       return new Promise((resolve) => {
         const reader = new FileReader();
@@ -444,9 +497,8 @@
       statusBox.textContent = msg;
     }
 
-    // Descubre modelos activos de la API Key para ponerlos al inicio de la cascada
-    async function discoverModels(apiKey) {
-      const discovered = [];
+    async function buildCleanCascade(apiKey) {
+      const available = [];
       for (const apiVer of ["v1beta", "v1"]) {
         try {
           const res = await fetch(`https://generativelanguage.googleapis.com/${apiVer}/models?key=${encodeURIComponent(apiKey)}`);
@@ -456,35 +508,37 @@
             for (const m of data.models) {
               const supportsGen = Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent");
               const shortName = (m.name || "").replace(/^models\//, "");
-              if (supportsGen && shortName.includes("gemini") && !shortName.includes("embedding") && !shortName.includes("imagen")) {
-                discovered.push({ model: shortName, apiVer });
+              if (supportsGen && isUsableVisionModel(shortName)) {
+                available.push({ model: shortName, apiVer });
               }
             }
           }
-          if (discovered.length > 0) break;
+          if (available.length > 0) break;
         } catch (_) {}
       }
 
-      // Ordenar priorizando flash y pro más recientes
-      discovered.sort((a, b) => {
-        const score = (n) => (n.includes("2.5") ? 100 : n.includes("2.0") ? 80 : n.includes("1.5") ? 50 : 10)
-                         + (n.includes("flash") ? 10 : n.includes("pro") ? 8 : 0);
-        return score(b.model) - score(a.model);
+      // Priorizar los modelos que ya sabemos que funcionan o son preferidos
+      available.sort((a, b) => {
+        const idxA = PREFERRED_MODELS.indexOf(a.model);
+        const idxB = PREFERRED_MODELS.indexOf(b.model);
+        const rankA = idxA === -1 ? 50 : idxA;
+        const rankB = idxB === -1 ? 50 : idxB;
+        return rankA - rankB;
       });
 
-      const merged = [...discovered];
-      for (const fm of FALLBACK_MODELS) {
-        if (!merged.some(x => x.model === fm)) {
-          merged.push({ model: fm, apiVer: "v1beta" });
+      const list = [...available];
+      for (const pm of PREFERRED_MODELS) {
+        if (!list.some(x => x.model === pm)) {
+          list.push({ model: pm, apiVer: "v1beta" });
         }
       }
-      return merged;
+      return list;
     }
 
     async function callGeminiCascade(prompt, imgBase64, mimeType, apiKey) {
       const logs = [];
-      showStatus("Consultando modelos disponibles para tu API Key...");
-      const cascadeList = await discoverModels(apiKey);
+      showStatus("Preparando cascada de modelos multimodales...");
+      const cascadeList = await buildCleanCascade(apiKey);
 
       for (const entry of cascadeList) {
         const { model, apiVer } = entry;
@@ -505,7 +559,6 @@
             }
           };
 
-          // responseMimeType JSON funciona en v1beta; en v1 a veces conviene pedir JSON puro en el prompt
           if (apiVer === "v1beta") {
             body.generationConfig.responseMimeType = "application/json";
           }
@@ -550,15 +603,13 @@
       if (!base64Image) return;
 
       analyzeBtn.disabled = true;
-
-      // Resumen compacto pero fiel de la tabla y reglas del PDF
       const summaryGI = GI_DATABASE.map(([n, g]) => `${n}=${g}`).join("; ");
 
       const prompt = `
 Eres un nutricionista especialista en Índice Glicémico (IG) y Carga Glicémica (CG).
 Analiza la imagen del plato de comida:
 1. Identifica cada alimento visible (y su grado de madurez/cocción si es relevante, p. ej., plátano maduro IG 60 vs plátano verde IG 45 vs cocido IG 70).
-2. Estima su peso aproximado en gramos ("peso_g").
+2. Estima su peso comestible aproximado en gramos ("peso_g").
 3. Estima los gramos de carbohidratos netos de esa porción ("carbohidratos_g").
 4. Asigna el Índice Glicémico ("ig") según esta tabla del documento:
 ${summaryGI}
@@ -640,7 +691,7 @@ Responde ÚNICAMENTE con JSON válido (sin markdown ni texto extra):
         foodTableBody.appendChild(tr);
       });
 
-      const k = parseFloat(factorKInput.value) || 3.2;
+      const k = parseFloat(factorKInput.value) || 2.0;
       const deltaGlu = totalCG * k * currentBufferFactor;
       const avgIG = totalCarbs > 0 ? (weightedIGSum / totalCarbs) : 0;
 
@@ -648,7 +699,7 @@ Responde ÚNICAMENTE con JSON válido (sin markdown ni texto extra):
       document.getElementById("totalCarbs").textContent = `${totalCarbs.toFixed(1)} g`;
       document.getElementById("avgIG").textContent = avgIG.toFixed(0);
       document.getElementById("deltaGlu").textContent = `+${Math.round(deltaGlu)} mg/dL`;
-      document.getElementById("deltaNote").textContent = `k=${k} × amortiguación ${currentBufferFactor.toFixed(2)}`;
+      document.getElementById("deltaNote").textContent = `K=${k} × amortiguación ${currentBufferFactor.toFixed(2)}`;
 
       const badge = document.getElementById("cgBadge");
       if (totalCG < 10) badge.innerHTML = `<span class="badge low">Carga Baja (&lt;10)</span>`;
